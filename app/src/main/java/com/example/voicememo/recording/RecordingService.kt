@@ -51,7 +51,7 @@ class RecordingService : Service() {
     private val finalizing = AtomicBoolean(false)
     private var interruptionPause = false
     private var captureJob: Job? = null
-    private var audioRecord: AudioRecord? = null
+    private var captureSource: CaptureSource? = null
     private var writer: WavFileWriter? = null
     private var waveform: WaveformAccumulator? = null
     private var audioFile: File? = null
@@ -132,19 +132,42 @@ class RecordingService : Service() {
         audioFile = File(directory, "audio.wav")
         waveformFile = File(directory, "waveform.vwf")
 
-        startAsForeground(buildNotification(paused = false, elapsedMillis = 0L))
+        try {
+            startAsForeground(buildNotification(paused = false, elapsedMillis = 0L))
+        } catch (error: RuntimeException) {
+            // Android refuses a microphone foreground service that is started
+            // while the app is not allowed to use the microphone, for example
+            // from a car screen while the phone is locked.
+            Log.e(TAG, "Could not start the recording foreground service.", error)
+            activeMemoId = null
+            memoDirectory = null
+            audioFile = null
+            waveformFile = null
+            directory.delete()
+            RecordingRuntime.state.value = RecordingState.Failed(
+                memoId = null,
+                message = "Android did not allow recording to start. " +
+                    "Open Voice Memo on the phone and try again.",
+            )
+            stopSelf()
+            return
+        }
         InferenceGate.recordingStarted(memoId)
 
         captureJob = serviceScope.launch {
             try {
                 if (!requestAudioFocus()) error("Another app is using audio.")
-                audioInputRoute = headsetAudioRouter.prepare()
-                val configured = createAudioRecord(audioInputRoute?.preferredInput)
-                audioRecord = configured.first
-                sampleRate = configured.second
+                val container = (application as VoiceMemoApplication).container
+                val source = openCarMicrophone(container.carPreferences.carMicrophoneEnabled)
+                    ?: run {
+                        audioInputRoute = headsetAudioRouter.prepare()
+                        val configured = createAudioRecord(audioInputRoute?.preferredInput)
+                        AudioRecordCaptureSource(configured.first, configured.second)
+                    }
+                captureSource = source
+                sampleRate = source.sampleRate
                 writer = WavFileWriter(requireNotNull(audioFile), sampleRate)
                 waveform = WaveformAccumulator(sampleRate)
-                val container = (application as VoiceMemoApplication).container
                 if (container.transcriptionPreferences.transcribeWhileRecordingEnabled) {
                     val config = RecordingTranscriptionConfig(
                         timestampsEnabled =
@@ -181,7 +204,7 @@ class RecordingService : Service() {
                     return@launch
                 }
                 paused.set(false)
-                configured.first.startRecording()
+                source.start()
                 if (whisperWindowSpooler != null) {
                     preTranscriptionConfig?.let { config ->
                         runCatching {
@@ -203,10 +226,9 @@ class RecordingService : Service() {
                 }
                 Log.i(
                     TAG,
-                    "Recording from input type=${configured.first.routedDevice?.type} " +
-                        "at ${configured.second}Hz",
+                    "Recording from ${source.description} at ${source.sampleRate}Hz",
                 )
-                captureLoop(configured.first)
+                captureLoop(source)
                 finalizeCapture()
             } catch (cancelled: CancellationException) {
                 finalizeCapture(unexpectedError = "Recording was interrupted.")
@@ -219,7 +241,7 @@ class RecordingService : Service() {
         }
     }
 
-    private suspend fun captureLoop(recorder: AudioRecord) {
+    private suspend fun captureLoop(source: CaptureSource) {
         val minimumBytes = AudioRecord.getMinBufferSize(
             sampleRate,
             AudioFormat.CHANNEL_IN_MONO,
@@ -233,7 +255,7 @@ class RecordingService : Service() {
                 continue
             }
 
-            val read = recorder.read(samples, 0, samples.size, AudioRecord.READ_BLOCKING)
+            val read = source.read(samples)
             when {
                 read > 0 -> {
                     writer?.write(samples, read)
@@ -265,7 +287,7 @@ class RecordingService : Service() {
     private suspend fun pauseCapture(interrupted: Boolean) {
         if (!running.get() || paused.getAndSet(true)) return
         interruptionPause = interrupted
-        runCatching { audioRecord?.stop() }
+        runCatching { captureSource?.stop() }
         val current = RecordingRuntime.state.value
         val elapsed = when (current) {
             is RecordingState.Recording -> current.elapsedMillis
@@ -292,7 +314,7 @@ class RecordingService : Service() {
     private suspend fun resumeCapture() {
         if (!running.get() || !paused.get()) return
         try {
-            audioRecord?.startRecording()
+            captureSource?.start()
             paused.set(false)
             interruptionPause = false
             val elapsed = writer?.durationMillis ?: 0L
@@ -317,7 +339,7 @@ class RecordingService : Service() {
             memoId = activeMemoId ?: return,
             elapsedMillis = writer?.durationMillis ?: 0L,
         )
-        runCatching { audioRecord?.stop() }
+        runCatching { captureSource?.stop() }
     }
 
     private fun finalizeCapture(unexpectedError: String? = null) {
@@ -327,9 +349,9 @@ class RecordingService : Service() {
         running.set(false)
         paused.set(false)
 
-        runCatching { audioRecord?.stop() }
-        runCatching { audioRecord?.release() }
-        audioRecord = null
+        runCatching { captureSource?.stop() }
+        runCatching { captureSource?.release() }
+        captureSource = null
         headsetAudioRouter.clear(audioInputRoute)
         audioInputRoute = null
 
@@ -403,6 +425,15 @@ class RecordingService : Service() {
             RecordingRuntime.state.value = terminalState
             stopSelf()
         }
+    }
+
+    /** The car's microphone, when the user chose it and an Android Auto session offers one. */
+    private fun openCarMicrophone(enabled: Boolean): CaptureSource? {
+        if (!enabled) return null
+        val open = CarMicrophoneBridge.open ?: return null
+        return runCatching { open() }
+            .onFailure { Log.w(TAG, "Car microphone is unavailable; using the phone's.", it) }
+            .getOrNull()
     }
 
     @SuppressLint("MissingPermission")

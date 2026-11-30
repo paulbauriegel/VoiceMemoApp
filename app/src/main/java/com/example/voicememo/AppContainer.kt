@@ -19,6 +19,7 @@ import com.example.voicememo.recording.AndroidRecorderController
 import com.example.voicememo.recording.RecorderController
 import com.example.voicememo.sharing.ShareExporter
 import com.example.voicememo.settings.AppearancePreferences
+import com.example.voicememo.settings.CarPreferences
 import com.example.voicememo.settings.TranscriptionPreferences
 import com.example.voicememo.transcription.WhisperEngineCache
 import com.example.voicememo.work.TranscriptionCoordinator
@@ -47,6 +48,7 @@ class AppContainer(
     val transcriptionPreferences: TranscriptionPreferences by lazy {
         TranscriptionPreferences(applicationContext)
     }
+    val carPreferences: CarPreferences by lazy { CarPreferences(applicationContext) }
     internal val whisperEngineCache: WhisperEngineCache by lazy { WhisperEngineCache() }
     val appearancePreferences: AppearancePreferences by lazy {
         AppearancePreferences(applicationContext)

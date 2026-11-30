@@ -162,6 +162,19 @@ val includeSpeakerLabels = providers
         value.toBooleanStrictOrNull()
             ?: error("includeSpeakerLabels must be true or false.")
     }
+// How the app appears on Android Auto. "template" is a record screen; Android
+// Auto has no category for recorders, so it only suits sideloaded builds.
+// "media" lists recordings as a media app whose first entry starts and stops
+// a recording, which is the form Google Play accepts.
+val androidAutoMode = providers
+    .gradleProperty("androidAutoMode")
+    .orElse("template")
+    .map { value ->
+        require(value == "template" || value == "media") {
+            "androidAutoMode must be template or media."
+        }
+        value
+    }
 val installReleaseLocally = providers
     .gradleProperty("installReleaseLocally")
     .orElse("false")
@@ -550,6 +563,12 @@ android {
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         manifestPlaceholders["mainActivityEnabled"] = "true"
+        manifestPlaceholders["carTemplateEnabled"] =
+            (androidAutoMode.get() == "template").toString()
+        manifestPlaceholders["carMediaEnabled"] =
+            (androidAutoMode.get() == "media").toString()
+        manifestPlaceholders["automotiveAppDesc"] =
+            "automotive_app_desc_${androidAutoMode.get()}"
         vectorDrawables.useSupportLibrary = true
 
         ndk {
@@ -2105,6 +2124,10 @@ dependencies {
     implementation("androidx.work:work-runtime-ktx:2.11.2")
     implementation("androidx.media3:media3-exoplayer:1.10.1")
     implementation("androidx.media3:media3-session:1.10.1")
+    // Android Auto record screen. AndroidX only: no Play Services, no network.
+    implementation("androidx.car.app:app:1.7.0")
+    // Supplies the car microphone (CarAudioRecord) on Android Auto.
+    implementation("androidx.car.app:app-projected:1.7.0")
     implementation("com.microsoft.onnxruntime:onnxruntime-android:1.26.0")
     implementation("com.google.ai.edge.litertlm:litertlm-android:0.14.0")
     if (useStrictMathGpuProbe.get() || useFp16Fp32AccumGpuProbe.get()) {

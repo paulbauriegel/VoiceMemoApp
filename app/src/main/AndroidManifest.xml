@@ -16,6 +16,8 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <!-- Only used by the Android Auto media mode (androidAutoMode=media). -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
 
     <!-- Strip optional dependency permissions that are unnecessary for a
@@ -60,6 +62,41 @@
             android:exported="false"
             android:foregroundServiceType="microphone"
             android:stopWithTask="false" />
+
+        <!-- Android Auto, as selected by the androidAutoMode Gradle property.
+
+             template: a record screen. Android Auto has no category for
+             recorders, so this declares IOT and is meant for sideloaded
+             builds ("Unknown sources" in Android Auto's developer settings). -->
+        <service
+            android:name=".car.VoiceMemoCarAppService"
+            android:enabled="${carTemplateEnabled}"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="androidx.car.app.CarAppService" />
+                <category android:name="androidx.car.app.category.IOT" />
+            </intent-filter>
+        </service>
+
+        <!-- media: recordings as a media library whose first entry starts
+             and stops a recording. -->
+        <service
+            android:name=".car.VoiceMemoCarMediaService"
+            android:enabled="${carMediaEnabled}"
+            android:exported="true"
+            android:foregroundServiceType="mediaPlayback">
+            <intent-filter>
+                <action android:name="androidx.media3.session.MediaLibraryService" />
+                <action android:name="android.media.browse.MediaBrowserService" />
+            </intent-filter>
+        </service>
+
+        <meta-data
+            android:name="com.google.android.gms.car.application"
+            android:resource="@xml/${automotiveAppDesc}" />
+        <meta-data
+            android:name="androidx.car.app.minCarApiLevel"
+            android:value="1" />
 
         <service
             android:name="androidx.work.impl.foreground.SystemForegroundService"
