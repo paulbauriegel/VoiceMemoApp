@@ -465,6 +465,7 @@ fun ShareChoiceSheet(
     onDismiss: () -> Unit,
     onShare: (SharePayload) -> Unit,
 ) {
+    val missingTranscripts = request.count - request.transcriptCount
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(
             modifier = Modifier
@@ -485,24 +486,26 @@ fun ShareChoiceSheet(
             )
             ShareChoice(
                 label = "Transcript",
-                supportingText = if (request.transcriptAvailableForAll) {
-                    "Share transcript text"
-                } else {
-                    "Finish transcription before sharing text"
+                supportingText = when {
+                    !request.transcriptAvailable -> "Finish transcription before sharing text"
+                    missingTranscripts == 0 -> "Share transcript text"
+                    else -> "Share ${request.transcriptCount} of ${request.count} transcripts · " +
+                        "$missingTranscripts not transcribed yet"
                 },
                 icon = Icons.Rounded.Description,
-                enabled = request.transcriptAvailableForAll,
+                enabled = request.transcriptAvailable,
                 onClick = { onShare(SharePayload.Transcript) },
             )
             ShareChoice(
                 label = "Audio and transcript",
-                supportingText = if (request.count == 1) {
-                    "Share both files together"
-                } else {
-                    "Share all selected files together"
+                supportingText = when {
+                    request.count == 1 -> "Share both files together"
+                    missingTranscripts == 0 || !request.transcriptAvailable ->
+                        "Share all selected files together"
+                    else -> "Share all audio and ${request.transcriptCount} of ${request.count} transcripts"
                 },
                 icon = Icons.Rounded.FileCopy,
-                enabled = request.transcriptAvailableForAll,
+                enabled = request.transcriptAvailable,
                 onClick = { onShare(SharePayload.AudioAndTranscript) },
             )
             Spacer(Modifier.height(8.dp))

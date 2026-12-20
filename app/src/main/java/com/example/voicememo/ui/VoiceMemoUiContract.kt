@@ -264,9 +264,11 @@ data class PendingDeleteUi(
 
 data class PendingShareUi(
     val memoIds: Set<String>,
-    val transcriptAvailableForAll: Boolean,
+    /** How many of the selected recordings have transcript text to share. */
+    val transcriptCount: Int,
 ) {
     val count: Int get() = memoIds.size
+    val transcriptAvailable: Boolean get() = transcriptCount > 0
 }
 
 enum class SharePayload {

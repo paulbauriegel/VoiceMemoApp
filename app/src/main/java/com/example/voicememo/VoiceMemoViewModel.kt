@@ -628,7 +628,7 @@ class VoiceMemoViewModel(
                         it.copy(
                             pendingShare = PendingShareUi(
                                 memoIds = selected.mapTo(linkedSetOf()) { memo -> memo.id },
-                                transcriptAvailableForAll = selected.all { memo ->
+                                transcriptCount = selected.count { memo ->
                                     !memo.transcriptPreview.isNullOrBlank()
                                 },
                             ),
