@@ -60,7 +60,7 @@
         <service
             android:name=".recording.RecordingService"
             android:exported="false"
-            android:foregroundServiceType="microphone"
+            android:foregroundServiceType="microphone|mediaPlayback"
             android:stopWithTask="false" />
 
         <!-- Android Auto, as selected by the androidAutoMode Gradle property.

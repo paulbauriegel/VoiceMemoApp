@@ -60,6 +60,7 @@ class RecordingService : Service() {
     private var whisperWindowSpooler: WhisperWindowSpooler? = null
     private var preTranscriptionConfig: RecordingTranscriptionConfig? = null
     private var activeMemoId: String? = null
+    private var startedForCarMicrophone = false
     private var createdAtEpochMillis = 0L
     private var sampleRate = PREFERRED_SAMPLE_RATE
     private var lastNotificationSecond = -1L
@@ -132,8 +133,17 @@ class RecordingService : Service() {
         audioFile = File(directory, "audio.wav")
         waveformFile = File(directory, "waveform.vwf")
 
+        // The car's microphone arrives from the Android Auto host, not from
+        // the phone's microphone, so that recording need not be a microphone
+        // foreground service, which Android refuses while the phone is locked.
+        val carPreferences = (application as VoiceMemoApplication).container.carPreferences
+        startedForCarMicrophone =
+            carPreferences.carMicrophoneEnabled && CarMicrophoneBridge.open != null
         try {
-            startAsForeground(buildNotification(paused = false, elapsedMillis = 0L))
+            startAsForeground(
+                buildNotification(paused = false, elapsedMillis = 0L),
+                carMicrophone = startedForCarMicrophone,
+            )
         } catch (error: RuntimeException) {
             // Android refuses a microphone foreground service that is started
             // while the app is not allowed to use the microphone, for example
@@ -160,6 +170,14 @@ class RecordingService : Service() {
                 val container = (application as VoiceMemoApplication).container
                 val source = openCarMicrophone(container.carPreferences.carMicrophoneEnabled)
                     ?: run {
+                        if (startedForCarMicrophone) {
+                            // The phone's microphone needs the microphone type after all.
+                            startedForCarMicrophone = false
+                            startAsForeground(
+                                buildNotification(paused = false, elapsedMillis = 0L),
+                                carMicrophone = false,
+                            )
+                        }
                         audioInputRoute = headsetAudioRouter.prepare()
                         val configured = createAudioRecord(audioInputRoute?.preferredInput)
                         AudioRecordCaptureSource(configured.first, configured.second)
@@ -529,12 +547,16 @@ class RecordingService : Service() {
         wakeLock = null
     }
 
-    private fun startAsForeground(notification: Notification) {
+    private fun startAsForeground(notification: Notification, carMicrophone: Boolean) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             startForeground(
                 NOTIFICATION_ID,
                 notification,
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE,
+                if (carMicrophone) {
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
+                } else {
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+                },
             )
         } else {
             startForeground(NOTIFICATION_ID, notification)

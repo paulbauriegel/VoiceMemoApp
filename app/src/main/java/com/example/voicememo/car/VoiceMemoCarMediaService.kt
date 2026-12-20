@@ -1,5 +1,6 @@
 package com.example.voicememo.car
 
+import android.content.pm.ApplicationInfo
 import android.net.Uri
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
@@ -99,7 +100,8 @@ class VoiceMemoCarMediaService : MediaLibraryService() {
             val allowed = controller.packageName == packageName ||
                 session.isMediaNotificationController(controller) ||
                 session.isAutoCompanionController(controller) ||
-                session.isAutomotiveController(controller)
+                session.isAutomotiveController(controller) ||
+                isDebugCarHost(controller)
             return if (allowed) {
                 super.onConnect(session, controller)
             } else {
@@ -107,6 +109,11 @@ class VoiceMemoCarMediaService : MediaLibraryService() {
                 MediaSession.ConnectionResult.reject()
             }
         }
+
+        /** AARE, an open-source Android Auto replacement, in debuggable builds only. */
+        private fun isDebugCarHost(controller: MediaSession.ControllerInfo): Boolean =
+            applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0 &&
+                controller.packageName == AARE_PACKAGE
 
         override fun onGetLibraryRoot(
             session: MediaLibrarySession,
@@ -258,5 +265,6 @@ class VoiceMemoCarMediaService : MediaLibraryService() {
         const val RECORD_ID = "record"
         const val MEMO_ID_PREFIX = "memo:"
         const val RECENT_MEMO_LIMIT = 30
+        const val AARE_PACKAGE = "net.prototux.aare"
     }
 }
